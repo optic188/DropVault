@@ -1,5 +1,25 @@
 # DropVault architecture
 
+## API bootstrap
+
+The API uses Node.js 24, strict TypeScript 5.9, Express 5, Zod 4, and PostgreSQL via `pg`. Node runs the TypeScript entry point directly. ESLint checks the API workspace and `node:test` runs its PostgreSQL tests.
+
+Run `npm ci` and `npm run dev:api` from the repository root to start the API and local PostgreSQL. The local database uses the Git-ignored `.dropvault/` directory. Override it with `DROPVAULT_DATA_DIR`. The API listens on port `3000` and PostgreSQL on `55433` by default. Override them with `PORT` and `DROPVAULT_DB_PORT`. Use `npm run start -w api` with `DATABASE_URL` to connect the API to an existing PostgreSQL server.
+
+The API applies the numbered [SQL migrations](api/migrations) before listening. `schema_changes` records applied files and a transaction-scoped PostgreSQL advisory lock serializes concurrent migration runs. Check API and database readiness at `GET /api/health`.
+
+## PostgreSQL schema
+
+| Area | Tables and relationships |
+| --- | --- |
+| Accounts | `users` holds player and admin identities and credential hashes. A reservation links to its buyer and can link to a gift recipient. |
+| Catalog | `games` → `offers` → `stocks`. `stock_serials` records the numbers for each numbered card. The offer stores its sale window. |
+| Reservations | `reservations` → `reservation_items`. Each item belongs to a stock card and stores the unit price at reservation. A pooled item stores a quantity. `reservation_item_serials` links a numbered item to the exact numbers on its card. |
+| Payments | `checkouts` belong to a reservation and its buyer. `checkout_idempotency_keys` maps keys scoped to the buyer to a checkout. `payment_webhook_events` and `payment_refunds` reference the checkout's provider payment ID. |
+| Purchases | `orders` allow one purchase per reservation and reference its matching checkout. `receipts` and `gift_claims` each allow one row per order. The order's owner is the gift recipient when present and the buyer otherwise. |
+
+The partial unique index on numbered selections allows one unreleased claim per card and serial. The reservation transaction must release expired claims before reserving those serials again. A confirmed sale keeps its claim. Pooled availability and per-offer quota use the linked reservations and deadlines under a transaction. The schema accepts reservation items from any stock card so the service can enforce the agreed policy for mixing offers.
+
 ## Main modules
 
 - **Payments.** Checkout, payment webhooks, refunds, and integration with the mock payment provider.

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.dropvault/
+.env
+.env.*
+!.env.example

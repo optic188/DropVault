@@ -1,0 +1,13 @@
+{
+  "name": "dropvault",
+  "private": true,
+  "workspaces": [
+    "api"
+  ],
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev:api": "npm run dev -w api -- --local-db"
+  }
+}

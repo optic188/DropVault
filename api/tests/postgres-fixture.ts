@@ -1,0 +1,51 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import EmbeddedPostgres from 'embedded-postgres';
+import { Pool } from 'pg';
+
+export async function startPostgres() {
+  const directory = await mkdtemp(join(tmpdir(), 'dv-pg-'));
+  const user = 'dropvault_test';
+  const password = randomBytes(32).toString('hex');
+  const port = 5432;
+  let output = '';
+
+  // One private socket directory per fixture lets test databases share this port.
+  const postgres = new EmbeddedPostgres({
+    databaseDir: join(directory, 'data'),
+    user,
+    password,
+    port,
+    authMethod: 'scram-sha-256',
+    autoRehydrateSymlinks: true,
+    postgresFlags: ['-c', 'listen_addresses=', '-k', directory],
+    onLog: message => { output += message; },
+    onError: message => { output += String(message); },
+  });
+
+  try {
+    await postgres.initialise();
+    await postgres.start();
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true });
+    throw new Error(`Could not start test PostgreSQL.\n${output}`, { cause: error });
+  }
+
+  const pool = new Pool({ host: directory, port, user, password, database: 'postgres' });
+  return {
+    pool,
+    async close() {
+      try {
+        await pool.end();
+      } finally {
+        try {
+          await postgres.stop();
+        } finally {
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
+    },
+  };
+}

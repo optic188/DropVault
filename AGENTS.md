@@ -15,11 +15,14 @@
 
 ## Commands
 
-The project is at the specification stage. The following commands are planned interfaces. Update this section with the actual installation, development, build, lint, and test commands as they become available.
+Run the API bootstrap and verification commands from the repository root. See [API bootstrap](ARCHITECTURE.md#api-bootstrap) for runtime settings. The demo and cross-service commands are planned.
 
 | Command | Purpose |
 |---|---|
 | `npm ci` | Install the locked workspace dependencies. |
+| `npm run dev:api` | Start local PostgreSQL, apply migrations, and run the Express API. |
+| `npm run typecheck -w api` and `npm run lint -w api` | Check the API TypeScript and ESLint rules. |
+| `npm run test -w api` | Verify fresh schema setup, upgrades, and constraints against isolated PostgreSQL. |
 | `npm run start` | Prepare the local database and start the demo stack. |
 | `npm run test:integration` | Run integration tests with an isolated stack and database. |
 | `npm run test:payments` | Run the payment integration suite on its own. |

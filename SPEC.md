@@ -26,6 +26,8 @@ The planned local startup starts PostgreSQL with `embedded-postgres`, applies mi
 
 Game membership, category, unit price, sale times, and purchase limit for a stock card are resolved through its parent offer. Inventory type and quantity are tracked per card.
 
+The [PostgreSQL schema](ARCHITECTURE.md#postgresql-schema) defines the stored entities for catalog, reservations, payments, purchases, and gifting.
+
 The offer response includes `gameId` and `gameName`. Read `gameName` from the linked Game. The offer's sale `state` is `upcoming`, `live`, `sold out`, or `ended`. `remainingStock` is a number, the sum of available units across the cards after accounting for expired reservations. `stocks` is the array of cards returned on the offer details page.
 
 ## Technology stack
@@ -34,7 +36,7 @@ The offer response includes `gameId` and `gameName`. Read `gameName` from the li
 |---|---|
 | Frontend | React, TypeScript, Vite, React Router. |
 | UI | Tailwind CSS 4 and shadcn/ui with Radix primitives, wrapped in a DropVault component layer and theme. |
-| Backend | Node.js 24, TypeScript, Express 5, Zod, PostgreSQL, and `pg`. |
+| Backend | Node.js 24, strict TypeScript 5.9, Express 5, Zod 4, PostgreSQL, and `pg`. |
 | Tooling | npm workspaces, `embedded-postgres` for local PostgreSQL, `node:test` for API integration, and Playwright for browser flows. |
 
 ## UI structure
