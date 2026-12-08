@@ -344,8 +344,9 @@ The buttons ask the mock provider to produce an outcome. The DropVault UI reads 
 - Concurrent or repeated creation requests for the same in-progress reservation reuse its checkout, including requests with a different key. The checkout status is `in_progress` during provider session creation and while awaiting the payment result. The UI can read the existing checkout for the URL when available and for the payment outcome. Retrying preserves the reservation deadline.
 - The mock sends signed webhooks over HTTP and can replay and reorder them. Delay delivery with a timer for the demo. Integration tests control delivery and the clock.
 - Verify the signature over the submitted body. Record the event identifier, history, and outcome in PostgreSQL. Record valid success and switch eligible stock from reserved to sold in the same transaction. The order and its receipt are created once.
-- A failed attempt leaves the reservation eligible for a later success within its original window. A late `failed` leaves a confirmed purchase intact. A success at or after `expiresAt` follows the late-payment policy.
-- For a late success, persist the pending refund outcome and perform a full refund at the mock provider using a stable key for the payment. Record the provider result in a separate transaction. Replays use the same key and preserve any sale to another player. The UI shows the expired reservation and actual refund status.
+- While the reservation is active, a valid `failed` webhook records the failed attempt and sets the current checkout status to `failed`. The reservation stays active with its original `expiresAt`. A valid `succeeded` for the same payment can still confirm the purchase before that deadline. At `expiresAt`, a reservation without confirmation expires and releases all its units.
+- Further deliveries for a confirmed payment, including `failed` and success replays after `expiresAt`, preserve the confirmed order and sold inventory. For a payment without a confirmed purchase, a valid `succeeded` at or after `expiresAt` follows the late-payment policy.
+- For a late success, persist the pending refund outcome and perform one full refund at the mock provider using a stable key for the payment. Record the provider result in a separate transaction. Replays reuse the same key and preserve any sale to another player. The UI shows the expired reservation and actual refund status.
 
 ### REST API
 
@@ -354,7 +355,7 @@ The following paths are proposals for the Checkout contract in the Payments modu
 | Endpoint | Access | Path params | Query params | Headers | Body | Result |
 |---|---|---|---|---|---|---|
 | `POST /api/checkouts` | Player who created the reservation | — | — | `Idempotency-Key` | `{ reservationId }` | `checkoutId`, current `status`, and `checkoutUrl` when available. A repeat while processing returns the existing ID and `in_progress`. |
-| `GET /api/checkouts/:checkoutId` | Checkout owner | `checkoutId` | — | — | — | `checkoutId`, `reservationId`, `status`, `checkoutUrl` when available, optional `refundStatus`, and `orderId` when confirmed. |
+| `GET /api/checkouts/:checkoutId` | Checkout owner | `checkoutId` | — | — | — | `checkoutId`, `reservationId`, current `status`, `checkoutUrl` when available, `refundStatus` when a late-payment refund is recorded, and `orderId` when confirmed. A `failed` status can be followed by confirmation before the original reservation deadline. |
 | `POST /api/checkouts/webhook` | Mock provider | — | — | `X-Webhook-Signature` | `{ eventId, providerPaymentId, type }`, where `type` is `succeeded` or `failed` | `{ received: true }` for an accepted delivery, including an already processed event. |
 | `GET /api/admin/orders` | `admin` | — | — | — | — | Orders with player, quantity or serials, time, payment status, and associated webhook history. |
 
@@ -378,11 +379,11 @@ A signed success for an eligible reservation creates one purchase. Duplicate, la
 | ID | Scenario and expected result |
 |---|---|
 | PAY-01 | Send the owner's active `reservationId` and an `Idempotency-Key` to `POST /api/checkouts` and open the returned `checkoutUrl`. Press **Succeed** and return before the success webhook arrives. `GET /api/checkouts/:checkoutId` shows `in_progress` until the signed event confirms one order. Check that the `checkoutId` is saved in `sessionStorage`. Reload and verify the UI uses that exact ID in its GET, shows the same `orderId` and confirmed outcome, and sends zero additional checkout creation requests. |
-| PAY-02 | Press **Fail** and receive a signed failure. Record the failed attempt, keep the original deadline, and make unpaid units available by expiry. |
+| PAY-02 | For an active reservation, press **Fail** and let the mock provider deliver a signed `failed` webhook. Check that the checkout shows `failed` with no confirmed order or sale, the reservation is still `active` with its original `expiresAt`, and its units remain held. Advance the server clock to `expiresAt` without a valid `succeeded` delivery. The reservation becomes `expired` and all its units return to available stock. |
 | PAY-03 | Press **Slow** and close the browser. The provider still delivers the delayed success event and the API applies the timely or late outcome. |
 | PAY-04 | Deliver success before, at, and after the deadline on separate fixtures. Timely success confirms the purchase. At and after the deadline, use the late-payment policy. |
-| PAY-05 | Deliver failed then valid success within the window through the mock provider. Confirm one purchase and move reserved units to sold once. Replay and reverse ordering preserve the outcome. |
-| PAY-06 | Let A's last-unit hold expire and let B buy the same unit. Deliver A's success 30 seconds after expiry, then replay it. A receives one full mock refund, B's sale remains confirmed, and available stock stays at zero. |
+| PAY-05 | Use the mock provider to delay, replay, and reorder events for one payment. Check the observed delivery order. In a separate `failed` → `succeeded` case, deliver a signed `failed`, check that the reservation stays active with its original deadline, then deliver a valid signed `succeeded` for the same payment before `expiresAt`. Exactly one order is confirmed and the held units move from reserved to sold once. Replaying the success preserves that result, including after `expiresAt`. Use PF-03 for `succeeded` → `failed`. |
+| PAY-06 | Let A's reservation for the last unit expire and let B buy that unit. Use the mock provider to deliver a valid signed `succeeded` for A 30 seconds after `expiresAt`, then replay the same event. Verify one completed refund for the full amount of A's payment at the mock provider and the matching checkout refund status. After replay, the refund count remains one, A has no confirmed order for the payment, B's sale stays confirmed, and available stock stays at zero. |
 | PAY-07 | Delay provider session creation. Wait for the initial POST to reach the API, then reload before its response arrives. Compare the original and retry headers to verify the UI sent the same saved key and `reservationId`. Also send a fresh key for that same reservation. Both reuse the server's original `checkoutId` and return `in_progress`. Verify one provider session, an unchanged reservation deadline, and a checkout URL from `GET /api/checkouts/:checkoutId` once ready. Reuse the original key for a second active reservation owned by the same buyer and expect `409 IDEMPOTENCY_KEY_CONFLICT` without another checkout. |
 | PAY-08 | Confirm a checkout by signed webhook. Repeat `POST /api/checkouts` with the original key and reservation, including after the original `expiresAt`. Each replay returns the same `checkoutId` and confirmed outcome, with no additional provider session or order. |
 | PAY-09 | Use the same literal `Idempotency-Key` as two different buyers, each with a separate active reservation that buyer owns. Each buyer receives a distinct checkout linked to their own reservation and provider session. |
@@ -474,6 +475,30 @@ Player and admin access is enforced on the API. Players can see only their own p
 | ADM-04 | Open Back office and call `GET /api/admin/offers`, `GET /api/admin/offers/:offerId/stocks`, `POST /api/offers`, `POST /api/offers/:offerId/stocks`, and the protected admin order history as a player and signed out. Expect `403` for the player and `401` when signed out. Verify that refused requests expose no protected records and apply no changes. As admin, verify successful reads and creation. |
 | SEC-02 | Review random IDs and token generation. Check that endpoints enforce ownership and prevent enumeration of protected receipts and claims. |
 
+## Integration test infrastructure
+
+Write each automated Playwright case in a `*.spec.ts` file and include its ID from this specification in the title. Tag payment cases with `@payments`. [Playwright configuration](playwright.config.ts)
+
+| Location | Purpose |
+|---|---|
+| `tests/integration/` | HTTP scenarios in the Playwright `api` project. Create the directory with the first HTTP case. |
+| `web/tests/live/` | React scenarios in the Playwright `browser` project. The fixtures serve the app through Vite and proxy `/api` to the test API. |
+| `tests/infrastructure/` | Smoke tests for the Playwright stack. |
+| `tests/fixtures.ts` | Shared Playwright fixtures for the API, database, mock payment provider, and clock. |
+| `api/tests/` | PostgreSQL migration checks run with `node:test`. |
+
+Each case using the API fixture gets a fresh PostgreSQL instance with migrations applied. Seed the data required by the scenario and use separate request or browser contexts for different users. The `providerURL` fixture starts the mock provider in a separate process on demand. For deadline cases, inject `serverClock.now` into the service and advance time with `serverClock.set(...)`.
+
+From the repository root, install dependencies with `npm ci` and install Chromium with `npx playwright install chromium`.
+
+| Command | Runs |
+|---|---|
+| `npm run test:infra` | Smoke tests for PostgreSQL, the API, the mock provider, and Chromium. |
+| `npm run test:integration` | HTTP and browser integration cases. |
+| `npm run test:integration -- --grep RES-01` | Cases with `RES-01` in the title. |
+| `npm run test:payments` | Integration cases tagged `@payments`. |
+| `npm run test -w api` | PostgreSQL migration checks. |
+
 ## Four proof tests
 
 Run these through the working stack. Use isolated offer and player fixtures and real HTTP delivery from the mock provider. Concurrent attempts start together. Read authoritative stock and purchase state when checking the outcome.
@@ -509,8 +534,8 @@ Run these through the working stack. Use isolated offer and player fixtures and 
 | DEC-01 | Inventory representation for pooled and numbered stock. The working proposal is pooled capacity plus reservation and sale records, and distinct rows for numbered units. |
 | DEC-02 | Concurrent reservation and quota checks. The working design uses a PostgreSQL transaction to enforce one player quota per offer across all of its cards. Confirm the locking key for concurrent updates. |
 | DEC-03 | Reservation storage and expiry. Store the deadline in PostgreSQL and use it in availability, reserve, and payment operations. Recorded expiry is applied consistently under concurrent writes. |
-| DEC-04 | Idempotency, event ordering, and payment outcomes. Verify and record event IDs, confirm only eligible successes, and record late failures without reversing the sale. |
-| DEC-05 | Late success after resale. Refund the original payment through the mock once and preserve the other player's sale. Record what the original player sees. |
+| DEC-04 | Idempotency, event ordering, and payment outcomes. Verify and record event IDs. A failed attempt leaves the active reservation eligible for a later success before its original deadline. Record failures after confirmation without reversing the sale. |
+| DEC-05 | Late success after resale. Refund the original payment in full through the mock exactly once across deliveries of the same event. Preserve the other player's sale and record what the original player sees. |
 | DEC-06 | Cache candidates, keys, TTL, and invalidation. The first version uses live database reads for inventory, quota, and payment status. Document the static catalog metadata candidate and its invalidation policy. |
 | DEC-07 | PostgreSQL as the authoritative store and the transactional and uniqueness guarantees used by the implementation. |
 | KPI-01 | Catalog and reserve latency goals and the risks to each. |
