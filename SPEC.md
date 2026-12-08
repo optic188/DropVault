@@ -12,7 +12,7 @@ One game can have multiple offers, and one offer can contain multiple stock card
 | DropVault API | Express application that owns catalog, inventory, reservations, accounts, orders, and payment history in PostgreSQL. |
 | Mock payment provider | Separate local Express process serving fake checkout. It sends signed HTTP webhooks and can delay, replay, and reorder them. It exchanges data with DropVault over HTTP. |
 
-The local startup starts PostgreSQL with `embedded-postgres`, applies migrations, and runs both Node.js server processes. It announces readiness after initialization and stops child processes on exit. `npm run start` serves the built React application from the API, and `npm run dev` uses Vite. The clean-start commands are `npm ci` and `npm run start`. The demo setup will also load the required seed data. See [Workspaces and local startup](ARCHITECTURE.md#workspaces-and-local-startup).
+The local startup starts PostgreSQL with `embedded-postgres`, applies migrations, and runs both Node.js server processes. It announces readiness after initialization and stops child processes on exit. `npm run start` serves the built React application from the API, and `npm run dev` uses Vite. The clean-start commands are `npm ci` and `npm run start`. The API loads the [demo accounts and catalog](README.md#demo-data) once per local database before accepting requests. See [Workspaces and local startup](ARCHITECTURE.md#workspaces-and-local-startup).
 
 ## Catalog data model
 

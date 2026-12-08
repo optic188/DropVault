@@ -4,8 +4,12 @@ import { inTransaction } from './transaction.ts';
 
 const directory = new URL('../../migrations/', import.meta.url);
 
-export async function applyMigrations(pool: Pool): Promise<void> {
-  const files = (await readdir(directory)).filter(file => file.endsWith('.sql')).sort();
+export async function applyMigrations(pool: Pool, { seedDemo = false } = {}): Promise<void> {
+  const files: string[] = [];
+  for (const prefix of seedDemo ? ['', 'demo/'] : ['']) {
+    const names = await readdir(new URL(prefix, directory));
+    files.push(...names.filter(name => name.endsWith('.sql')).sort().map(name => prefix + name));
+  }
 
   await inTransaction(pool, async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('dropvault:schema'))");

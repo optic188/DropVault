@@ -18,6 +18,8 @@ Run `npm ci` and `npm run dev:api` from the repository root to start the API and
 
 The API applies the numbered [SQL migrations](api/migrations) before listening. `schema_changes` records applied files and a transaction-scoped PostgreSQL advisory lock serializes concurrent migration runs. Check API and database readiness at `GET /api/health`.
 
+In demo mode the same transaction applies [demo data migrations](api/migrations/demo) after the schema migrations. Their journal entries include the `demo/` prefix. Embedded PostgreSQL enables demo mode by default. See [Demo data](README.md#demo-data) for the accounts and external database setting.
+
 ## PostgreSQL schema
 
 | Area | Tables and relationships |

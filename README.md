@@ -20,6 +20,20 @@ The startup builds React, starts local PostgreSQL, runs the API migrations, and 
 
 Use Ctrl+C to stop the stack. Local PostgreSQL state persists under `.dropvault/`. The default database port is `55433`. Set `DROPVAULT_API_PORT`, `DROPVAULT_PROVIDER_PORT`, `DROPVAULT_WEB_PORT`, or `DROPVAULT_DB_PORT` to use different ports. `DROPVAULT_DATA_DIR` selects a separate local data directory, and `DATABASE_URL` tells the API to use an existing PostgreSQL instance.
 
+## Demo data
+
+The first local startup loads two players, one admin, and three games with 50 offers each. Each offer has a pooled card with 50 units and a numbered card with serials 1–10. Most offers are live immediately. In Arena Legends, **Ember Keep Starter Credits** opens one minute after seeding and **Ember Keep Scout Skin** opens after three minutes.
+
+| Role | Email | User ID |
+| --- | --- | --- |
+| Player | `player1@dropvault.test` | `demo-player-1` |
+| Player | `player2@dropvault.test` | `demo-player-2` |
+| Admin | `admin@dropvault.test` | `demo-admin` |
+
+The public demo password for all three accounts is `DropVault-Demo!`.
+
+The API records the seed migration once per database. Restarts keep the original sale windows and any edits. For a fresh demo timeline, start with a new `DROPVAULT_DATA_DIR`. When connecting to a separate demo database via `DATABASE_URL`, set `DROPVAULT_SEED_DEMO=1` to load the same data. Set `DROPVAULT_SEED_DEMO=0` for schema-only startup.
+
 ## Development checks
 
 ```sh

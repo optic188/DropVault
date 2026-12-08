@@ -8,13 +8,15 @@ import { createPool } from './db/pool.ts';
 
 const port = z.coerce.number().int().min(1).max(65535).default(3000).parse(process.env.PORT);
 const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ });
-const local = process.argv.includes('--local-db') ? await startLocalPostgres() : undefined;
+const useLocalDatabase = process.argv.includes('--local-db');
+const seedDemo = z.enum(['0', '1']).default(useLocalDatabase ? '1' : '0').parse(process.env.DROPVAULT_SEED_DEMO) === '1';
+const local = useLocalDatabase ? await startLocalPostgres() : undefined;
 const pool = createPool(local?.connectionString ?? databaseUrl.parse(process.env.DATABASE_URL));
 const server = createServer(createApp(pool, process.env.DROPVAULT_WEB_DIR));
 const shutdown = () => server.close();
 
 try {
-  await applyMigrations(pool);
+  await applyMigrations(pool, { seedDemo });
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   process.once('SIGINT', shutdown);
