@@ -63,6 +63,16 @@ The provider hosts its own payment page. The DropVault design system uses themed
 - The player role can browse and reserve. The admin role uses the Back office routes. An unauthenticated gift holder signs in before claiming. The intended recipient is the only player who can consume the token.
 - The mock provider authenticates its webhooks with a signature. Webhook delivery is a server-to-server operation.
 
+### Demo accounts
+
+| User ID | Sign-in email | Role |
+|---|---|---|
+| `demo-player-1` | `player1@dropvault.test` | `player` |
+| `demo-player-2` | `player2@dropvault.test` | `player` |
+| `demo-admin` | `admin@dropvault.test` | `admin` |
+
+Both players have the same permissions. Either can buy a gift for the other by supplying the recipient's user ID. The admin manages offers and stock cards and reviews orders in the Back office. The shared demo password is in the [local setup guide](README.md#demo-data).
+
 ## API error handling
 
 DropVault API errors use this JSON shape. The client branches on `error.code`. `message` is safe to display and contains no internal details or protected data.
