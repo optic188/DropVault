@@ -12,7 +12,7 @@ One game can have multiple offers, and one offer can contain multiple stock card
 | DropVault API | Express application that owns catalog, inventory, reservations, accounts, orders, and payment history in PostgreSQL. |
 | Mock payment provider | Separate local Express process serving fake checkout. It sends signed HTTP webhooks and can delay, replay, and reorder them. It exchanges data with DropVault over HTTP. |
 
-The planned local startup starts PostgreSQL with `embedded-postgres`, applies migrations, loads demo data, and starts both Node.js server processes. It announces readiness after initialization and stops child processes on exit. For the demo the API can serve the built React application. Vite serves the frontend during development. The planned clean-start instructions are `npm ci` and `npm run start`.
+The local startup starts PostgreSQL with `embedded-postgres`, applies migrations, and runs both Node.js server processes. It announces readiness after initialization and stops child processes on exit. `npm run start` serves the built React application from the API, and `npm run dev` uses Vite. The clean-start commands are `npm ci` and `npm run start`. The demo setup will also load the required seed data. See [Workspaces and local startup](ARCHITECTURE.md#workspaces-and-local-startup).
 
 ## Catalog data model
 
@@ -37,7 +37,7 @@ The offer response includes `gameId` and `gameName`. Read `gameName` from the li
 | Frontend | React, TypeScript, Vite, React Router. |
 | UI | Tailwind CSS 4 and shadcn/ui with Radix primitives, wrapped in a DropVault component layer and theme. |
 | Backend | Node.js 24, strict TypeScript 5.9, Express 5, Zod 4, PostgreSQL, and `pg`. |
-| Tooling | npm workspaces, `embedded-postgres` for local PostgreSQL, `node:test` for API integration, and Playwright for browser flows. |
+| Tooling | npm workspaces, `embedded-postgres` for PostgreSQL, Playwright for HTTP and browser integration cases, and `node:test` for database migration checks. |
 
 ## UI structure
 

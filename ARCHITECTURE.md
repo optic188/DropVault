@@ -1,5 +1,15 @@
 # DropVault architecture
 
+## Workspaces and local startup
+
+| Workspace | Responsibility |
+| --- | --- |
+| [`web/`](web/AGENTS.md) | React, Vite, the typed API client, and browser tests. |
+| [`api/`](api/AGENTS.md) | Express API, feature modules, PostgreSQL access and migrations, and API tests. Entry point `api/src/server.ts`. |
+| [`mock-payment/`](mock-payment/AGENTS.md) | Separate Express service for the fake checkout and webhook delivery. Entry point `mock-payment/src/server.ts`. |
+
+The root startup supervises both Express processes. The API owns the lifecycle of embedded PostgreSQL and applies migrations before listening. `npm run start` builds React and lets the API serve it. `npm run dev` also starts Vite, which proxies `/api` to the API process. See the [local setup](README.md#local-setup) for commands and port overrides.
+
 ## API bootstrap
 
 The API uses Node.js 24, strict TypeScript 5.9, Express 5, Zod 4, and PostgreSQL via `pg`. Node runs the TypeScript entry point directly. ESLint checks the API workspace and `node:test` runs its PostgreSQL tests.
@@ -39,7 +49,7 @@ A valid success confirms an active reservation. A failed event leaves the reserv
 
 ## Payment tests
 
-Planned command `npm run test:payments` runs the payment suite independently. The integration cases use the real API, mock provider, and an isolated PostgreSQL database. Time-dependent tests control the clock.
+Run the integration cases tagged `@payments` with `npm run test:payments`. Playwright exercises the API over HTTP and starts the mock provider in a separate process. Each case that uses the API gets a fresh PostgreSQL instance with migrations applied. Inject the test clock into time-dependent services when exercising expiry and webhook timing.
 
 | Test | Expected result |
 | --- | --- |

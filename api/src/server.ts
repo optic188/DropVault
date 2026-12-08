@@ -10,7 +10,7 @@ const port = z.coerce.number().int().min(1).max(65535).default(3000).parse(proce
 const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ });
 const local = process.argv.includes('--local-db') ? await startLocalPostgres() : undefined;
 const pool = createPool(local?.connectionString ?? databaseUrl.parse(process.env.DATABASE_URL));
-const server = createServer(createApp(pool));
+const server = createServer(createApp(pool, process.env.DROPVAULT_WEB_DIR));
 const shutdown = () => server.close();
 
 try {

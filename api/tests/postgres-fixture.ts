@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import { Pool } from 'pg';
+import type { PoolClient } from 'pg';
 
 export async function startPostgres() {
   const directory = await mkdtemp(join(tmpdir(), 'dv-pg-'));
@@ -34,11 +36,17 @@ export async function startPostgres() {
   }
 
   const pool = new Pool({ host: directory, port, user, password, database: 'postgres' });
+  const clients = new Set<PoolClient>();
+  pool.on('connect', client => { clients.add(client); });
+  pool.on('remove', client => { clients.delete(client); });
+
   return {
     pool,
     async close() {
       try {
         await pool.end();
+        // The pool can finish draining before its PostgreSQL sockets close.
+        await Promise.all([...clients].map(client => once(client, 'end')));
       } finally {
         try {
           await postgres.stop();

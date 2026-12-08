@@ -1,13 +1,27 @@
 {
   "name": "dropvault",
   "private": true,
+  "type": "module",
   "workspaces": [
-    "api"
+    "api",
+    "mock-payment",
+    "web"
   ],
   "engines": {
     "node": "24.x"
   },
   "scripts": {
-    "dev:api": "npm run dev -w api -- --local-db"
+    "start": "npm run build -w web && node scripts/stack.mjs",
+    "dev": "node scripts/stack.mjs --dev",
+    "dev:api": "npm run dev -w api -- --local-db",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run lint --workspaces",
+    "test:infra": "playwright test --project=infrastructure",
+    "test:integration": "playwright test --project=api --project=browser",
+    "test:payments": "playwright test --project=api --project=browser --grep @payments",
+    "typecheck:integration": "npm run typecheck -w api -- --project ../tests/tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
   }
 }
