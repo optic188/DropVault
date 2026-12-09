@@ -535,6 +535,8 @@ Run these through the working stack. Use isolated offer and player fixtures and 
 | ART-06 | The brief budgets 4–6 hours of work and two days from receipt for submission. Use the candidate brief for requirements and disclose review material for the same assignment if encountered. |
 | SEC-03 | Keep credentials and signing secrets in runtime settings. Review tracked files and the history intended for publication. Test logins are seeded demo accounts. |
 
+OpenAI Codex in the desktop app was the primary tool used for this implementation. [AI_LOG.md](AI_LOG.md) contains the Codex development record. The Claude Code requirements in ART-03 and ART-04 remain open.
+
 ### Written decisions and KPIs
 
 `DECISIONS.md` captures the options, choice, and trade-off for each of the seven brief decisions. Keep the final decisions consistent with the implementation.

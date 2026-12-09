@@ -97,6 +97,8 @@ Add an exception queue for late payments and pending or failed refunds, includin
 
 ## AI workflow and evidence
 
-Codex in the desktop app was used for development, including delegated subagents, test-first implementation, and independent review of their diffs and checks. One concrete defect found in this workflow was demo seed timing: PostgreSQL's transaction-start timestamp could precede a migration-lock wait, and sub-millisecond values could not be represented exactly by JavaScript `Date`. The CAT-04/RUN-03 HTTP tests exposed the mismatch; the seed now samples statement time after the lock and truncates it to milliseconds. The tests also check that reapplying migrations preserves existing windows.
+OpenAI Codex in the desktop app was the primary development tool for DropVault. The workflow used separate backend and frontend chats, test-first implementation, delegated subagents, and independent review. The original prompts, assignments, and selected results are recorded in the [Codex development log](AI_LOG.md).
 
-The development record covers Codex work. The installed Claude Code CLI reported `loggedIn: false`. Evidence of Claude Code as the primary tool, a documented correction to its work, and verbatim prompts or exported Claude Code sessions remain open requirements for submission.
+One issue caught during independent review was the catalog countdown. A browser clock 30 seconds behind the server kept showing `Upcoming` after the API began accepting reservations. The catalog now anchors the countdown to server time. Browser and HTTP tests cover the opening boundary and clock offsets.
+
+The Appcharge brief asks for Claude Code as the primary tool and evidence from its sessions. The Claude Code requirements in ART-03 and ART-04 remain open.
