@@ -13,7 +13,10 @@ INSERT INTO games (id, name) VALUES
   ('demo-frontier', 'Starfall Frontier');
 
 -- Each game has five collections of ten offers, each with a stable public ID.
-WITH games_and_collections (game_id, first_offer, collections) AS (
+-- Use the seed statement time, not the transaction start before a possible lock wait.
+WITH seed_clock AS (
+  SELECT date_trunc('milliseconds', statement_timestamp()) AS started_at
+), games_and_collections (game_id, first_offer, collections) AS (
   VALUES
     ('demo-arena', 1, ARRAY['Ember Keep', 'Frostwatch', 'Glass Citadel', 'Storm Guard', 'Iron Crown']),
     ('demo-circuit', 51, ARRAY['Night Run', 'Chrome Rush', 'Afterglow', 'Redline', 'Signal Drift']),
@@ -38,14 +41,14 @@ WITH games_and_collections (game_id, first_offer, collections) AS (
   CROSS JOIN LATERAL unnest(collections) WITH ORDINALITY AS collection(name, position)
   CROSS JOIN products
 ), scheduled AS (
-  SELECT catalog.*, CURRENT_TIMESTAMP + CASE
+  SELECT catalog.*, seed_clock.started_at + CASE
     WHEN offer_number = 1 THEN interval '1 minute'
     WHEN offer_number = 2 THEN interval '3 minutes'
     WHEN offer_number % 10 = 0 THEN interval '-14 days'
     WHEN offer_number % 5 = 0 THEN interval '1 day'
     ELSE interval '-1 day'
   END AS opens_at
-  FROM catalog
+  FROM catalog CROSS JOIN seed_clock
 ), seeded_offers AS (
   INSERT INTO offers (id, game_id, name, category, price_minor, per_player_limit, drop_opens_at, drop_ends_at)
   SELECT 'demo-offer-' || lpad(offer_number::text, 3, '0'), game_id, name, category, price_minor,

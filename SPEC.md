@@ -114,20 +114,22 @@ This is the proposed API for the two-page Offer catalog → Offer details flow. 
 
 | Module | Endpoint | Access | Path params | Query params | Body | Result |
 |---|---|---|---|---|---|---|
-| Offers | `GET /api/offers` | `player` | — | `q`, `gameIds`, `category`, `minPriceMinor`, `maxPriceMinor`, `state`, `dropOpensAtFrom`, `dropOpensAtTo` | — | Filtered flat list of offers with their game names. |
+| Offers | `GET /api/offers` | `player` | — | `q`, `gameIds`, `category`, `minPriceMinor`, `maxPriceMinor`, `state`, `dropOpensAtFrom`, `dropOpensAtTo` | — | Filtered flat list of offers with their game names and `X-DropVault-Server-Time` response header. |
 | Offers | `GET /api/offers/:offerId/stocks` | `player` | `offerId` | — | — | `{ offerId, stocks }` for the selected offer. |
 | Offers | `GET /api/offers/:offerId/stock-events` | `player` | `offerId` | — | — | Server-Sent Events with current availability counts for the offer's cards. |
-| Offers | `GET /api/stocks/:stockId/serials` | `player` | `stockId` | — | — | All unique serials for the selected numbered card with their current states. |
-| Offers | `GET /api/admin/offers` | `admin` | — | — | — | Offer list with schedules and aggregate counts across each offer's cards. |
-| Offers | `GET /api/admin/offers/:offerId/stocks` | `admin` | `offerId` | — | — | Selected offer's cards with individual `available`, `reserved`, and `sold` counts. |
-| Offers | `POST /api/offers` | `admin` | — | — | `gameId`, `name`, `category`, `priceMinor`, `dropOpensAt`, `dropEndsAt`, `perPlayerLimit` | New offer with its saved category, unit price, sale schedule, and per-player limit. |
-| Offers | `POST /api/offers/:offerId/stocks` | `admin` | `offerId` | — | `stockType`, `stockQuantity` | New stock card and its inventory, attached to the offer identified in the URL. |
-| Reservations | `POST /api/reservations` | `player` | — | — | `recipientId?`, `items: [{ stockId, selection }]` | One `reservationId` for all requested items and their shared `expiresAt`. |
-| Reservations | `GET /api/reservations/:reservationId` | `player` who created the reservation | `reservationId` | — | — | Reserved items with their quantities or serials, total, current `status` (`active`, `expired`, or `confirmed`), and the original `expiresAt`. |
+| Offers | `GET /api/stocks/:stockId/serials` | `player` | `stockId` | — | — | `200` with `{ stockId, serials }` for the selected numbered card. |
+| Offers | `GET /api/admin/offers` | `admin` | — | — | — | `200` with `{ offers, games }`. Offers include schedules and aggregate stock counts. `games` provides the creation form's game options. |
+| Offers | `GET /api/admin/offers/:offerId/stocks` | `admin` | `offerId` | — | — | `200` with `{ offerId, stocks }`. Each card includes `id`, `offerId`, `stockType`, `stockQuantity`, `available`, `reserved`, and `sold`. |
+| Offers | `POST /api/offers` | `admin` | — | — | `gameId`, `name`, `category`, `priceMinor`, `dropOpensAt`, `dropEndsAt`, `perPlayerLimit` | `201` with the new offer's `id` and saved fields from the request. |
+| Offers | `POST /api/offers/:offerId/stocks` | `admin` | `offerId` | — | `stockType`, `stockQuantity` | `201` with the created stock card in the same shape as each `stocks` entry. |
+| Reservations | `POST /api/reservations` | `player` | — | — | `recipientId?`, `items: [{ stockId, selection }]` | `201` with `{ reservationId, expiresAt }` shared by all requested items. |
+| Reservations | `GET /api/reservations/:reservationId` | `player` who created the reservation | `reservationId` | — | — | `200` with `{ reservationId, items, totalMinor, status, expiresAt }`. |
 
-All catalog filters are optional and can be combined. They filter the offer list by offer-level attributes. Send several games as `?gameIds=g1&gameIds=g2`. `dropOpensAtFrom` and `dropOpensAtTo` are the bounds for `dropOpensAt`. Price fields use integer minor currency units. Timestamps use ISO 8601 with a time zone. `stockType` is `pooled` or `numbered`.
+All catalog filters are optional. An offer matches all supplied criteria. `q` searches for a case-insensitive literal substring of the offer name after trimming surrounding whitespace. A blank `q` uses unfiltered search. Send several games as `?gameIds=g1&gameIds=g2` to include offers from any selected game. Category and computed sale state match exactly.
 
-The catalog response uses an `offers` array. Each entry includes `id`, `name`, `gameId`, `gameName`, `category`, `priceMinor`, `dropOpensAt`, `dropEndsAt`, `state`, and `remainingStock`. The stocks endpoint returns `offerId` and the selected offer's `stocks`. Each card includes `id`, `offerId`, `stockType`, `stockQuantity`, and `available`.
+Price and opening-time ranges include both bounds. Either bound can be sent independently. Price fields use non-negative integer minor currency units. `dropOpensAtFrom` and `dropOpensAtTo` are ISO 8601 timestamps with an explicit time zone and compare instants against `dropOpensAt`. A client can reuse the exact UTC timestamp in the catalog response, including timestamps across calendar year boundaries. Invalid filter values and inverted ranges return `400 VALIDATION_ERROR`. Valid filters with no matches return `{ offers: [] }`. `stockType` is `pooled` or `numbered`.
+
+The catalog response uses an `offers` array. Each entry includes `id`, `name`, `gameId`, `gameName`, `category`, `priceMinor`, `dropOpensAt`, `dropEndsAt`, `state`, and `remainingStock`. Every successful catalog response, including filtered and empty lists, has an `X-DropVault-Server-Time` header in UTC ISO 8601 format with milliseconds, for example `2026-12-08T10:00:00.500Z`. It is the same server instant used to calculate the response's sale states and stock availability, sampled after filter validation. The stocks endpoint returns `offerId` and the selected offer's `stocks`. Each card includes `id`, `offerId`, `stockType`, `stockQuantity`, and `available`.
 
 ### Catalog entry and offer stocks response examples
 
@@ -172,7 +174,7 @@ One offer entry in the `offers` array returned by `GET /api/offers`.
 }
 ```
 
-In this example, `remainingStock` is 48 + 2 = 50. For `pooled`, the player selects a quantity. For `numbered`, `GET /api/stocks/stock_2/serials` supplies the grid. A serial is unique within its stock card. The response includes each serial once with its state for the current player: free, reserved by me, reserved by another player, or sold. Sold serials remain visible and unavailable for selection. A number held by an expired reservation becomes free again.
+In this example, `remainingStock` is 48 + 2 = 50. For `pooled`, the player selects a quantity. For `numbered`, `GET /api/stocks/stock_2/serials` supplies the grid. The `serials` array includes every number on the card once in ascending `serialNumber` order. Each entry contains `serialNumber` and `state`. The state is `free`, `reserved_by_me`, `reserved_by_other`, or `sold`. An active hold is `reserved_by_me` for the buyer who created it, including a gift reservation. A serial held by an active reservation becomes free at `expiresAt`. Confirmed sales remain `sold` and visible in the grid. Only `free` serials are selectable. An unknown card or a `pooled` card returns `404 NOT_FOUND`.
 
 ### Live stock events
 
@@ -182,11 +184,11 @@ The API publishes after a successful reservation or expiry commit. An expiry loo
 
 ### Admin offer list response
 
-The proposed admin list entry has `id`, `name`, `game: { id, name }`, `dropOpensAt`, `dropEndsAt`, sale `state`, and aggregate `stock: { available, reserved, sold }`. Counts account for expired reservations at read time.
+Each admin list entry has `id`, `name`, `game: { id, name }`, `dropOpensAt`, `dropEndsAt`, sale `state`, and aggregate `stock: { available, reserved, sold }`. Counts account for expired reservations at read time. `games` contains `{ id, name }` for every game, including games with zero offers. Creating an offer requires a known `gameId` and an end time after the opening time. Invalid fields return `400 VALIDATION_ERROR`. Reading or adding cards for an unknown offer returns `404 NOT_FOUND`.
 
 ### Reservation selection
 
-Each item in `items` identifies its stock card by `stockId` and accepts one `selection` variant. The server assigns one `reservationId` when it creates the reservation. Checkout and `GET /api/reservations/:reservationId` use that ID for the entire reservation.
+Each item in `items` identifies its stock card by `stockId` and accepts one `selection` variant. The Offer details flow reserves cards from one offer at a time. In this flow, repeating a card or mixing offers returns `400 VALIDATION_ERROR`. An unknown card returns `404 NOT_FOUND`. The server assigns one `reservationId` when it creates the reservation. Checkout and `GET /api/reservations/:reservationId` use that ID for the entire reservation.
 
 | Selection | Example |
 |---|---|
@@ -195,6 +197,8 @@ Each item in `items` identifies its stock card by `stockId` and accepts one `sel
 | One available serial chosen by the server | `{ "mode": "any_available" }` |
 
 For `numbered`, `any_available` selects exactly one free serial. A player can reserve multiple explicitly chosen numbers using `serials`. Every item in the request shares the same transaction and deadline.
+
+Each item returned by `GET /api/reservations/:reservationId` contains `stockId`, `stockType`, and `unitPriceMinor`, plus `quantity` for `pooled` or the exact `serials` for `numbered`. `totalMinor` is the stored total in minor currency units. `expiresAt` is the original UTC timestamp, and `status` is `active`, `expired`, or `confirmed`. A successful response includes `X-DropVault-Server-Time`, the UTC ISO 8601 timestamp used to check the reservation status.
 
 Example request for `POST /api/reservations`
 
@@ -219,11 +223,11 @@ Offer catalog, Offer stocks, and the Back office offer list and creation form.
 - The catalog lists offers with the game name shown on each entry. Selecting an offer opens its stock cards. The player selects a card from this list before reserving.
 - Connected players on the same offer see updated card availability through the offer's SSE stream.
 - Offer categories are `currency pack`, `skin`, `bundle`, and `battle pass`. The catalog entry displays the offer's game, category, price, opening time, sale state, and remaining inventory.
-- An upcoming offer shows the countdown to its sale opening. On a live offer the player can reserve a stock card with available inventory. The API enforces the offer's sale window and the selected card's availability at reserve time.
-- The catalog combines search, multiple games, category, price range, offer sale state, and opening date-time range. Both bounds of the date-time filter are selected inside one control. The filters narrow the catalog offers. The offer details screen lists its cards by offer membership.
+- An upcoming offer shows a countdown anchored to the catalog API's server time. On a live offer the player can reserve a stock card with available inventory. The API enforces the offer's sale window and the selected card's availability at reserve time.
+- The catalog combines search, multiple games, category, price range, offer sale state, and opening date-time range. The opening-time filter is one custom control. Each bound selects its date and time together inside that control. The catalog displays opening times and filter bounds in UTC. The offer details screen lists its cards by offer membership.
 - The numbered grid supports keyboard selection and shows free, reserved by me, reserved by another player, and sold. Reload the server's view after `409 Conflict` and on **Refresh**.
 - The admin's offer creation form sets the game, name, category, unit price, opening and closing times, and per-player limit. Card creation sets the inventory type and quantity. Numbered cards have unique positive serials from 1 to the configured stock quantity.
-- The separate admin list shows states and all three inventory counts. Back office refreshes the counts while a drop is live.
+- The separate admin list shows states and all three inventory counts. While Back office is open, it refreshes the list and any selected offer's cards every five seconds. Successful creation refreshes the affected data immediately.
 
 ### REST API
 
@@ -242,19 +246,19 @@ The catalog and serial grid show server state and the agreed filters. The Storef
 | ID | Scenario and expected result |
 |---|---|
 | CAT-01 | As a player call `GET /api/offers`. Verify `offers[]` covers the three seeded games and about 150 offers. Compare IDs, names, game IDs and names, categories, prices, drop timestamps, states, and remaining counts with fixtures. |
-| CAT-02 | Send each catalog query filter and matching combinations to `GET /api/offers`. Repeat `gameIds` to select two games. Require the exact matching offer IDs for interior values, exterior values, and an empty result. Add exact-bound and search-field assertions when those results are defined in the contract. |
-| CAT-03 | Set both date-time bounds in one control and verify that the request sends `dropOpensAtFrom` and `dropOpensAtTo` as ISO 8601 timestamps with a time zone. Offers strictly inside or outside the range appear or are excluded accordingly. Assert inclusion of exact boundaries once the contract defines it. |
-| CAT-04 | Read an offer through `GET /api/offers` just before its opening and check `upcoming` and the catalog countdown. `POST /api/reservations` returns `409 OFFER_NOT_LIVE`. At opening, the catalog reports `live` and the eligible reservation succeeds. |
+| CAT-02 | Send each filter and matching combinations to `GET /api/offers`. Verify exact offer IDs for case-insensitive literal offer-name search, two repeated `gameIds`, intersected criteria, equal price bounds, single bounds, and an empty result. For invalid values or inverted ranges expect `400 VALIDATION_ERROR`. |
+| CAT-03 | Set both date-time bounds inside one UTC range control and verify the corresponding ISO 8601 query parameters. Offers opening exactly on either bound or between them appear. Offers just outside are absent. Change the time within the same date and verify the result changes. |
+| CAT-04 | Read an offer through `GET /api/offers` just before its opening and check `upcoming`, the `X-DropVault-Server-Time` header and the catalog countdown. `POST /api/reservations` returns `409 OFFER_NOT_LIVE`. At opening, the catalog reports `live` and the eligible reservation succeeds. With browser clocks 30 seconds behind and 30 seconds ahead of the API, verify the countdown and opening refresh follow API time in both cases. |
 | CAT-05 | Sell the last unit of one offer and end a second offer while some units remain. `GET /api/offers` shows `sold out` with zero remaining stock and `ended` respectively. `POST /api/reservations` returns `409 STOCK_UNAVAILABLE` for the sold-out offer and `409 OFFER_NOT_LIVE` for the ended offer. |
 | CAT-06 | Call `GET /api/offers`, `GET /api/offers/:offerId/stocks`, `GET /api/stocks/:stockId/serials`, and `GET /api/offers/:offerId/stock-events` as a player, an admin, and signed out. The player can read or subscribe. The admin receives `403` and the signed-out caller receives `401` without receiving data or opening an event stream. |
 | CAT-07 | With two games and several offers, verify a filter narrows the offer list. Open one offer and call `GET /api/offers/:offerId/stocks`. Verify `{ offerId, stocks }` contains exactly that offer's cards, each with `id`, `offerId`, `stockType`, `stockQuantity`, and `available`. At the same inventory state, the sum of `available` equals the catalog entry's `remainingStock`. |
-| INV-02 | Call `GET /api/stocks/:stockId/serials` as two different players. Each number appears once. The same active hold is shown as reserved by me to its owner and reserved by another player to the second player. Sold numbers remain visible. Navigate the grid by keyboard and verify only free numbers are selectable for a new reservation. |
+| INV-02 | Call `GET /api/stocks/:stockId/serials` as two different players. Check the requested `stockId` and one entry per serial in ascending order. The same active hold is `reserved_by_me` for the buyer and `reserved_by_other` for the second player. Confirmed serials remain `sold` after the original hold deadline. Check `404 NOT_FOUND` for a pooled or unknown card. Navigate the grid by keyboard and verify only free numbers are selectable for a new reservation. |
 | INV-06 | Lose a race for a serial that appeared free. Upon `409 STOCK_UNAVAILABLE`, the UI reloads the grid and displays the authoritative state. |
-| INV-07 | Expire a held serial and press **Refresh**. The UI reloads availability and the player can select the freed serial. |
+| INV-07 | Expire a held serial and press **Refresh**. The UI reloads availability, the card's displayed available count matches the number of free serials in the response, and the player can select the freed serial. |
 | INV-08 | Connect two player sessions to `GET /api/offers/:offerId/stock-events`. Each receives `stock.snapshot` with `offerId` and `stocks: [{ stockId, available }]`. Make a pooled reservation and verify both receive `stock.updated` with the affected IDs and the reduced absolute count. Advance server time past expiry and observe the restored count without a client HTTP request. Reconnect and compare the snapshot with the current stock response. |
 | INV-09 | Subscribe two players to offer A and a third player to offer B using `GET /api/offers/:offerId/stock-events`. Verify each receives its own offer's snapshot. Reserve on A and let the hold expire; both A subscribers receive the reduced and restored counts. The connected B subscriber receives neither event for A. |
 | ADM-01 | As admin, send `gameId`, `name`, `category`, `priceMinor`, `dropOpensAt`, `dropEndsAt`, and `perPlayerLimit` to `POST /api/offers`. Check the saved values and the player catalog entry. Use the created offer's ID as `offerId` in `POST /api/offers/:offerId/stocks` twice, once per type, with the type and quantity in the body. Both cards belong to the created offer. The numbered card has exactly the unique serials from 1 through `stockQuantity`. |
-| ADM-02 | While Back office is open, run the [inventory counter fixture](#adm-02-inventory-counter-fixture). Compare each card's exact `available`, `reserved`, and `sold` in `GET /api/admin/offers/:offerId/stocks` with the expected tuple. Check that `GET /api/admin/offers` returns the exact aggregate, equal to the sum of the cards, plus the expected schedule and live state. At each step, verify the displayed counts update to the expected values and the control offer and its card retain their counts. |
+| ADM-02 | While Back office is open, run the [inventory counter fixture](#adm-02-inventory-counter-fixture). Compare each card's exact `available`, `reserved`, and `sold` in `GET /api/admin/offers/:offerId/stocks` with the expected tuple. Check that `GET /api/admin/offers` returns the exact aggregate, equal to the sum of the cards, plus the expected schedule and live state. At each step, verify the displayed counts update on the five-second polling cycle without reloading the page. The control offer and its card retain their counts. |
 | DS-01 | Confirm the themed component layer, keyboard serial picker, and combined date-time range control through the working UI and code. |
 
 #### ADM-02 inventory counter fixture
@@ -277,8 +281,8 @@ The Reserve action for a stock card on Offer details and the Checkout screen wit
 
 ### Behavior
 
-- A player can select units from several stock cards and submit them as one reservation. Each item holds a pooled quantity, specific serials, or one available serial chosen by the server. The server reserves all requested items in one transaction. A conflict on any item leaves the inventory and quota intact.
-- The server sets `expiresAt` when it creates the reservation. The lifetime is configurable and defaults to seven minutes. The original deadline survives reloads and checkout re-entry. The browser displays the countdown from that deadline. Expiry is driven by server time even when the browser is closed.
+- A player can select units from several cards of one offer and submit them as one reservation. Each item holds a pooled quantity, specific serials, or one available serial chosen by the server. The server reserves all requested items in one transaction. A conflict on any item leaves the inventory and quota intact.
+- The server sets `expiresAt` when it creates the reservation. The lifetime is configurable and defaults to seven minutes. The original deadline survives reloads and checkout re-entry. Checkout measures time remaining using the reservation API's server timestamp and a monotonic timer. Expiry is driven by server time even when the browser is closed.
 - The server uses the session player as the purchaser. The per-player limit is configured per offer and applies across all of its stock cards. Count active reservations and confirmed purchases for that offer against the buyer's quota or, for a gift, the recipient's quota.
 - Reserve under a PostgreSQL transaction that checks the applicable offer sale window, each selected card's inventory, and quota together. Inventory and the limit remain consistent under parallel requests.
 - Use the deadline when reading availability and quota so elapsed reservations can release their stock for other players. Evaluate eligibility after acquiring the transaction lock. The API expiry loop persists releases and publishes updated availability after commit. Use the same transaction boundary for recording the confirmed purchase and moving reserved units to sold.
@@ -309,12 +313,12 @@ Each numbered unit is sold once at most. Stock never becomes negative. Available
 | INV-03 | Send a numbered item's `selection.serials` through `POST /api/reservations` with a number held by another player, then with one already sold. Expect `409 STOCK_UNAVAILABLE` each time. The serial grid and inventory read endpoints keep the original state. |
 | INV-04 | Send `selection: { mode: "any_available" }` through `POST /api/reservations`. Read the returned ID using `GET /api/reservations/:reservationId` and verify exactly one serial from the previously free set. It survives into purchase history. Repeat when no serial is free and expect `409 STOCK_UNAVAILABLE`. Race against a specific selection of the last serial and confirm at most one purchase. |
 | INV-05 | Use `POST /api/reservations` to request a pooled quantity and, separately, several explicit numbered serials. Verify that success holds the full selection. Repeat with insufficient quantity or a mix of free and occupied serials. Expect `409 STOCK_UNAVAILABLE` and unchanged inventory and quota. |
-| RES-01 | For the default lifetime and a configured alternative, create a reservation and verify the returned `expiresAt`. Load checkout using `reservationId` and verify that `GET /api/reservations/:reservationId` returns the same deadline after reload. |
+| RES-01 | For the default lifetime and a configured alternative, create a reservation and verify the returned `expiresAt`. Load checkout using `reservationId` and verify that `GET /api/reservations/:reservationId` returns the same deadline after reload. With the browser clock eight minutes ahead and eight minutes behind, verify the same countdown from API time and the status change at expiry. |
 | RES-02 | As the reservation creator, call `GET /api/reservations/:reservationId` before and at the deadline. The response includes the items, total, original `expiresAt`, and `active` then `expired`. A separately confirmed reservation still returns `confirmed` after its deadline. |
 | RES-03 | Expire pooled and numbered holds using controlled time. Verify the increased `available` via `GET /api/offers/:offerId/stocks` and the freed number in `GET /api/stocks/:stockId/serials`. A different player can reserve the released inventory and the original buyer can use the released quota. |
 | RES-04 | In one `POST /api/reservations` request, send `items[]` with a pooled quantity and an explicitly numbered item. Verify that the response returns one `reservationId` and one `expiresAt`, and reading that ID returns both exact selections. Repeat with one unavailable item and expect `409 STOCK_UNAVAILABLE` with no partial hold, no inventory change, and no quota consumption. |
 | RES-05 | Try `POST /api/reservations` signed out and as an admin. Expect `401` and `403` respectively. Read a player's reservation as its creator, as a different player, as an admin, and signed out. Only the creator receives the details. A different player receives `404 NOT_FOUND`, matching the response for an unknown reservation. The admin receives `403 FORBIDDEN` and the signed-out request receives `401 UNAUTHENTICATED`. |
-| RES-06 | As a signed-in player, send separate invalid `POST /api/reservations` requests with empty `items`, pooled `quantity` of zero or less, duplicate serials in one selection, a selection mode incompatible with the stock type, and an unknown `recipientId`. Expect `400 VALIDATION_ERROR` for invalid selections and `400 INVALID_RECIPIENT` for the unknown player. Verify that no reservation, inventory hold, or quota consumption results. |
+| RES-06 | As a signed-in player, send separate invalid `POST /api/reservations` requests with empty `items`, a repeated stock card, cards from two offers, pooled `quantity` of zero or less, duplicate serials in one selection, a selection mode incompatible with the stock type, and an unknown `recipientId`. Expect `400 VALIDATION_ERROR` for invalid selections and `400 INVALID_RECIPIENT` for the unknown player. Verify that no reservation, inventory hold, or quota consumption results. |
 | RES-07 | Establish valid player and admin sessions, save their cookies, then advance server time past session expiry. Explicitly send the expired player cookie to `GET /api/offers/:offerId/stock-events`, `POST /api/reservations`, and `GET /api/reservations/:reservationId`. Send the expired admin cookie to `GET /api/admin/offers`. Each request returns the contract's `401` for expired sessions; the stream sends no events, no protected data is returned, and no new reservation is created. |
 | LIM-01 | Set distinct `perPlayerLimit` values via `POST /api/offers`. Use `POST /api/reservations` to exhaust one player's quota across cards of the first offer. An extra request for a stocked card of that offer returns `409 PURCHASE_LIMIT_REACHED`. Another offer and another player retain independent quotas. |
 | PF-01, PF-02, PF-04 | Run the exact concurrency and expiry scenarios in [proof tests](#four-proof-tests). |
@@ -345,19 +349,24 @@ The buttons ask the mock provider to produce an outcome. The DropVault UI reads 
 - The mock sends signed webhooks over HTTP and can replay and reorder them. Delay delivery with a timer for the demo. Integration tests control delivery and the clock.
 - Verify the signature over the submitted body. Record the event identifier, history, and outcome in PostgreSQL. Record valid success and switch eligible stock from reserved to sold in the same transaction. The order and its receipt are created once.
 - While the reservation is active, a valid `failed` webhook records the failed attempt and sets the current checkout status to `failed`. The reservation stays active with its original `expiresAt`. A valid `succeeded` for the same payment can still confirm the purchase before that deadline. At `expiresAt`, a reservation without confirmation expires and releases all its units.
+- A valid success can confirm an existing active hold after the offer closes if the server accepts the payment before the hold's original `expiresAt`.
 - Further deliveries for a confirmed payment, including `failed` and success replays after `expiresAt`, preserve the confirmed order and sold inventory. For a payment without a confirmed purchase, a valid `succeeded` at or after `expiresAt` follows the late-payment policy.
 - For a late success, persist the pending refund outcome and perform one full refund at the mock provider using a stable key for the payment. Record the provider result in a separate transaction. Replays reuse the same key and preserve any sale to another player. The UI shows the expired reservation and actual refund status.
 
 ### REST API
 
-The following paths are proposals for the Checkout contract in the Payments module. Errors follow the [shared format and codes](#api-error-handling).
+Errors follow the [shared format and codes](#api-error-handling).
 
 | Endpoint | Access | Path params | Query params | Headers | Body | Result |
 |---|---|---|---|---|---|---|
-| `POST /api/checkouts` | Player who created the reservation | — | — | `Idempotency-Key` | `{ reservationId }` | `checkoutId`, current `status`, and `checkoutUrl` when available. A repeat while processing returns the existing ID and `in_progress`. |
-| `GET /api/checkouts/:checkoutId` | Checkout owner | `checkoutId` | — | — | — | `checkoutId`, `reservationId`, current `status`, `checkoutUrl` when available, `refundStatus` when a late-payment refund is recorded, and `orderId` when confirmed. A `failed` status can be followed by confirmation before the original reservation deadline. |
-| `POST /api/checkouts/webhook` | Mock provider | — | — | `X-Webhook-Signature` | `{ eventId, providerPaymentId, type }`, where `type` is `succeeded` or `failed` | `{ received: true }` for an accepted delivery, including an already processed event. |
-| `GET /api/admin/orders` | `admin` | — | — | — | — | Orders with player, quantity or serials, time, payment status, and associated webhook history. |
+| `POST /api/checkouts` | Player who created the reservation | — | — | `Idempotency-Key` | `{ reservationId }` | `201` for a new checkout or `200` for an existing checkout, with `checkoutId`, `status`, and `checkoutUrl` when available. |
+| `GET /api/checkouts/:checkoutId` | Checkout owner | `checkoutId` | — | — | — | `200` with `checkoutId`, `reservationId`, current `status`, `checkoutUrl` when available, `refundStatus` when a late-payment refund is recorded, and `orderId` when confirmed. |
+| `POST /api/checkouts/webhook` | Mock provider | — | — | `X-Webhook-Signature` | `{ eventId, providerPaymentId, type }`, where `type` is `succeeded` or `failed` | `200` with `{ received: true }` for an accepted delivery, including an already processed event. |
+| `GET /api/admin/orders` | `admin` | — | — | — | — | `200` with `{ orders: AdminOrder[] }`, including payment status and webhook history for each order. |
+
+Checkout `status` is `in_progress`, `failed`, `confirmed`, or `expired`. When present, `refundStatus` is `pending`, `succeeded`, or `failed`. The mock provider returns the browser to `/checkout/:reservationId` in the same tab. DropVault reads the outcome from its checkout API.
+
+Each `AdminOrder` contains `orderId`, `buyerId`, `ownerId`, `purchasedAt`, `totalMinor`, `paymentStatus`, `items`, and `webhookEvents`. Items use the [Purchase item shape](#module-4--users). The buyer pays for the reservation and the owner receives the purchase. Each webhook entry contains `eventId`, `type`, `outcome`, and `receivedAt`. The API returns orders from newest to oldest and each order's webhook history from oldest to newest.
 
 ### Node.js service
 
@@ -381,7 +390,7 @@ A signed success for an eligible reservation creates one purchase. Duplicate, la
 | PAY-01 | Send the owner's active `reservationId` and an `Idempotency-Key` to `POST /api/checkouts` and open the returned `checkoutUrl`. Press **Succeed** and return before the success webhook arrives. `GET /api/checkouts/:checkoutId` shows `in_progress` until the signed event confirms one order. Check that the `checkoutId` is saved in `sessionStorage`. Reload and verify the UI uses that exact ID in its GET, shows the same `orderId` and confirmed outcome, and sends zero additional checkout creation requests. |
 | PAY-02 | For an active reservation, press **Fail** and let the mock provider deliver a signed `failed` webhook. Check that the checkout shows `failed` with no confirmed order or sale, the reservation is still `active` with its original `expiresAt`, and its units remain held. Advance the server clock to `expiresAt` without a valid `succeeded` delivery. The reservation becomes `expired` and all its units return to available stock. |
 | PAY-03 | Press **Slow** and close the browser. The provider still delivers the delayed success event and the API applies the timely or late outcome. |
-| PAY-04 | Deliver success before, at, and after the deadline on separate fixtures. Timely success confirms the purchase. At and after the deadline, use the late-payment policy. |
+| PAY-04 | Deliver success before, at, and after the deadline on separate fixtures. Timely success confirms the purchase. At and after the deadline, use the late-payment policy. Separately, reserve before the offer closes and deliver success after it closes but before the hold's original deadline. Expect one confirmed purchase. |
 | PAY-05 | Use the mock provider to delay, replay, and reorder events for one payment. Check the observed delivery order. In a separate `failed` → `succeeded` case, deliver a signed `failed`, check that the reservation stays active with its original deadline, then deliver a valid signed `succeeded` for the same payment before `expiresAt`. Exactly one order is confirmed and the held units move from reserved to sold once. Replaying the success preserves that result, including after `expiresAt`. Use PF-03 for `succeeded` → `failed`. |
 | PAY-06 | Let A's reservation for the last unit expire and let B buy that unit. Use the mock provider to deliver a valid signed `succeeded` for A 30 seconds after `expiresAt`, then replay the same event. Verify one completed refund for the full amount of A's payment at the mock provider and the matching checkout refund status. After replay, the refund count remains one, A has no confirmed order for the payment, B's sale stays confirmed, and available stock stays at zero. |
 | PAY-07 | Delay provider session creation. Wait for the initial POST to reach the API, then reload before its response arrives. Compare the original and retry headers to verify the UI sent the same saved key and `reservationId`. Also send a fresh key for that same reservation. Both reuse the server's original `checkoutId` and return `in_progress`. Verify one provider session, an unchanged reservation deadline, and a checkout URL from `GET /api/checkouts/:checkoutId` once ready. Reuse the original key for a second active reservation owned by the same buyer and expect `409 IDEMPOTENCY_KEY_CONFLICT` without another checkout. |
@@ -402,7 +411,7 @@ Sign in, My purchases with receipt QR, and Gift claim. Back office access uses t
 
 - Seed working player and admin accounts. Check credentials and identity ownership on the server. Restore the user's role on reload and support sign-out.
 - In My purchases, show the purchased card, quantity or serials, purchase time, status, and receipt. A QR code encodes the unguessable receipt ID.
-- A purchaser can supply another player's ID. A confirmed gift appears in the recipient's purchases independently of the link. Mock delivery emits an expiring single-use claim link for the recipient.
+- A purchaser can supply another player's ID. A confirmed gift appears in the recipient's purchases as soon as payment is confirmed. Mock delivery creates one link in the recipient's demo inbox. The link can be used once within 24 hours of payment confirmation.
 - Claiming checks the intended signed-in recipient and consumes the token atomically. An unauthorized visit preserves the unused token. Receipt access from My purchases remains available after claim or link expiry.
 
 ### REST API
@@ -415,9 +424,10 @@ These endpoints take no path or query parameters. Requests with a body use `Cont
 | `GET /api/session` | `player`, `admin` | — | `200` with `{ userId, role }` from the current session. |
 | `DELETE /api/session` | `player`, `admin` | — | `204` with no body. Clears the session cookie. |
 | `GET /api/purchases` | `player` | — | `200` with `{ purchases: Purchase[] }` for the player identified by the session. |
+| `GET /api/gifts/inbox` | `player` | — | `200` with `{ gifts: [{ orderId, claimPath, expiresAt }] }` for the signed-in recipient's unused, unexpired demo deliveries. |
 | `POST /api/gifts/claim` | Intended recipient signed in as `player` | `{ token }` | `200` with the claimed `Purchase`. Consumes the token atomically. |
 
-The mock delivery emits a browser link such as `/gifts/claim#token=K7m4sQ2x9Vt3Rb6Np8FzY1WcLa5Jd0HueXvBTqZiPEA`. The UI reads the token from the URL fragment, retains it through sign-in, and submits it when the recipient selects **Claim gift**.
+The demo inbox provides a relative `claimPath` such as `/gifts/claim#token=K7m4sQ2x9Vt3Rb6Np8FzY1WcLa5Jd0HueXvBTqZiPEA` only to the intended recipient. The UI reads the token from the URL fragment, retains it through sign-in, and submits it when the recipient selects **Claim gift**. At the link's `expiresAt`, it expires. Used, expired, unknown, and another player's tokens all return `404 GIFT_CLAIM_UNAVAILABLE` to a signed-in player.
 
 Example request body for `POST /api/gifts/claim`.
 
@@ -466,7 +476,7 @@ Player and admin access is enforced on the API. Players can see only their own p
 | PLY-02 | Give players A and B one confirmed purchase each, then have A buy a gift for B. Call `GET /api/purchases` in separate sessions for A and B. Each response contains only that player's purchases and receipt IDs, with the gift visible only to B. Repeat signed out and expect `401` with no purchase or receipt data. |
 | PLY-03 | Read two purchases from `GET /api/purchases` and verify that their `receiptId` values are distinct. Decode both QRs displayed in My purchases and compare each decoded value with the corresponding `receiptId`. |
 | PLY-04 | Sign in as a seeded player and reload the page. Verify that `GET /api/session` returns `200` with the same `userId` and `role` and that the UI restores the session. Sign out via `DELETE /api/session` and expect `204` and a cleared session cookie. With the same browser, call `GET /api/session` and `GET /api/purchases` and expect `401` from both. |
-| GFT-01 | Buy a gift for B. Mock delivery creates the link and B sees the gift before claim. Claim shows the same receipt and QR. |
+| GFT-01 | Buy a gift for B. B sees the gift in purchases and exactly one claim link in the demo inbox before claiming. A's inbox does not contain B's link. Claim shows the same receipt and QR. |
 | GFT-02 | Repeat a claimed link and race two claims of a fresh token. Exactly one claim succeeds per token. Other requests return `404 GIFT_CLAIM_UNAVAILABLE`. The recorded purchases and receipts stay the same. |
 | GFT-03 | Compare a valid token with expired and unknown tokens. The valid token succeeds, and the other two return the same `404 GIFT_CLAIM_UNAVAILABLE` response. The paid gift and receipt remain in the recipient's purchases after expiry. |
 | GFT-04 | Spend B's quota across own purchases and gifts. Additional own or gift requests for B return `409 PURCHASE_LIMIT_REACHED` before claim and after link expiry. The purchaser's own quota is independent. |
@@ -487,7 +497,7 @@ Write each automated Playwright case in a `*.spec.ts` file and include its ID fr
 | `tests/fixtures.ts` | Shared Playwright fixtures for the API, database, mock payment provider, and clock. |
 | `api/tests/` | PostgreSQL migration checks run with `node:test`. |
 
-Each case using the API fixture gets a fresh PostgreSQL instance with migrations applied. Seed the data required by the scenario and use separate request or browser contexts for different users. The `providerURL` fixture starts the mock provider in a separate process on demand. For deadline cases, inject `serverClock.now` into the service and advance time with `serverClock.set(...)`.
+Each Playwright worker uses one PostgreSQL server. Each case using the API fixture gets its own database with migrations applied, and the fixture drops it after the case. Seed the data required by the scenario and use separate request or browser contexts for different users. The `providerURL` fixture starts the mock provider in a separate process on demand. For deadline cases, inject `serverClock.now` into the service and advance time with `serverClock.set(...)`.
 
 From the repository root, install dependencies with `npm ci` and install Chromium with `npx playwright install chromium`.
 
@@ -515,7 +525,7 @@ Run these through the working stack. Use isolated offer and player fixtures and 
 | ID | Criterion |
 |---|---|
 | RUN-01 | Follow the README on a clean machine. The frontend, API, mock provider, and demo data are ready in no more than two commands and less than 10 minutes. Seeded logins work. |
-| RUN-02 | The [Claude verify skill](.claude/skills/verify-dropvault/SKILL.md) runs only PF-01 through PF-04 against the running stack using `npm run verify`. It reports each actual result and stock count and fails if a proof fails or is skipped. |
+| RUN-02 | The [Claude verify skill](.claude/skills/verify-dropvault/SKILL.md) uses `npm run verify` to check the running demo API and mock provider, then run only PF-01 through PF-04 over HTTP using isolated standard API and mock-provider processes, per-case databases and a controlled server clock. It reports each observed result and stock count and fails if a proof fails, is skipped, or is missing. |
 | RUN-03 | Demonstrate at least two drops opening and their cards becoming available. Prepare for the 60-minute review to explain the code and work with Claude on it. |
 | ART-01 | Submit one public GitHub repository with the working application, mock provider, seeds, and four automated proofs. Use the real history from an empty repository and preserve it without squash. |
 | ART-02 | README describes the product, setup, test logins, and actual cuts with reasons. |
@@ -542,14 +552,6 @@ Run these through the working stack. Use isolated offer and player fixtures and 
 | KPI-02 | Implemented security and production follow-ups such as rate limiting, bot protection, and validation depth. |
 | KPI-03 | Half a page on 300,000 players arriving in 10 seconds for 10,000 units. Explain what fails first, what changes, and which AWS services would run the scaled system. |
 | KPI-04 | One operator KPI, such as time from accepting a signed webhook to persisting its outcome. |
-
-### Open questions
-
-- Confirm any additional fields needed when creating a stock card and the display behavior of those fields.
-- Confirm any remaining Payments and Users path and success-response details before implementation.
-- Confirm catalog filter boundary inclusion and display time zone. Store and compare instants consistently.
-- Confirm whether an already active reservation may be paid after its offer's sale closes and before its own deadline. Decide whether one reservation can include stock cards from different offers.
-- Set the gift token lifetime and finalize the claim interaction. Set a Back office stock refresh interval.
 
 ## Implementation sequence
 

@@ -30,7 +30,7 @@ In demo mode the same transaction applies [demo data migrations](api/migrations/
 | Payments | `checkouts` belong to a reservation and its buyer. `checkout_idempotency_keys` maps keys scoped to the buyer to a checkout. `payment_webhook_events` and `payment_refunds` reference the checkout's provider payment ID. |
 | Purchases | `orders` allow one purchase per reservation and reference its matching checkout. `receipts` and `gift_claims` each allow one row per order. The order's owner is the gift recipient when present and the buyer otherwise. |
 
-The partial unique index on numbered selections allows one unreleased claim per card and serial. The reservation transaction must release expired claims before reserving those serials again. A confirmed sale keeps its claim. Pooled availability and per-offer quota use the linked reservations and deadlines under a transaction. The schema accepts reservation items from any stock card so the service can enforce the agreed policy for mixing offers.
+The partial unique index on numbered selections allows one unreleased claim per card and serial. The reservation transaction must release expired claims before reserving those serials again. A confirmed sale keeps its claim. Pooled availability and per-offer quota use the linked reservations and deadlines under a transaction. The reservation service checks that every card in the Offer details flow belongs to the same offer.
 
 ## Main modules
 
@@ -51,7 +51,7 @@ A valid success confirms an active reservation. A failed event leaves the reserv
 
 ## Payment tests
 
-Run the integration cases tagged `@payments` with `npm run test:payments`. Playwright exercises the API over HTTP and starts the mock provider in a separate process. Each case that uses the API gets a fresh PostgreSQL instance with migrations applied. Inject the test clock into time-dependent services when exercising expiry and webhook timing.
+Run the integration cases tagged `@payments` with `npm run test:payments`. Playwright exercises the API over HTTP and starts the mock provider in a separate process. Each case that uses the API gets a fresh migrated database on its worker's PostgreSQL server. Inject the test clock into time-dependent services when exercising expiry and webhook timing.
 
 | Test | Expected result |
 | --- | --- |
@@ -81,19 +81,14 @@ The offer page subscribes to a player-authenticated SSE stream keyed by offer ID
 - `bundle` — a set of items.
 - `battle pass` — a battle pass.
 
-### Stock card behavior
+### Catalog drop states
 
-- **Upcoming** shows a countdown to opening.
-- **Live** shows the available stock and enables the Reserve button when units are available.
-- **Sold out** shows that reservations are unavailable.
-- **Ended** shows that the sale has closed.
+- **Upcoming** shows a countdown based on the server timestamp from the catalog response. At the opening time the catalog reads the state again from the API.
+- **Live** shows an open drop and its remaining stock.
+- **Sold out** shows an open drop with no available units.
+- **Ended** shows that the sale window has closed.
 
-### Stock card states
-
-- `upcoming` — the drop has yet to open.
-- `live` — the drop is open.
-- `sold out` — the card has sold out.
-- `ended` — the sale window has ended.
+On the offer stocks page, Reserve submits the selected items to the API. The reservation transaction checks the sale window, availability, and recipient limit. The form shows the server's rejection when an item cannot be reserved.
 
 ### Serial availability
 

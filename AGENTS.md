@@ -32,7 +32,7 @@ Run commands from the repository root. See [API bootstrap](ARCHITECTURE.md#api-b
 | `npm run test:integration` | Run integration tests with an isolated stack and database. |
 | `npm run test:payments` | Run the integration cases tagged `@payments`. |
 | `npm run typecheck:integration` | Type-check the Playwright configuration, fixtures, and tests. |
-| `npm run verify` | Planned entry point for PF-01 through PF-04 against the already running stack. |
+| `npm run verify` | Check the running API and mock, then run only PF-01 through PF-04 over HTTP with isolated test data. |
 | `/verify-dropvault` | Invoke the [Claude verification skill](.claude/skills/verify-dropvault/SKILL.md) and report pass/fail with stock counts. |
 
 ## Playwright integration tests

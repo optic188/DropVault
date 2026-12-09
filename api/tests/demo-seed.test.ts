@@ -72,7 +72,13 @@ test('an existing database can enable demo data once and retain changes on resta
     UPDATE offers SET name = 'Edited offer' WHERE id = 'demo-offer-001' RETURNING drop_opens_at
   `);
   assert.equal(first.rowCount, 1);
+  const demoWindows = `
+    SELECT id, drop_opens_at::text AS opens_at, drop_ends_at::text AS ends_at
+    FROM offers WHERE id IN ('demo-offer-001', 'demo-offer-002') ORDER BY id
+  `;
+  const windowsBeforeRestart = await pool.query(demoWindows);
   await applyMigrations(pool, { seedDemo: true });
+  assert.deepEqual((await pool.query(demoWindows)).rows, windowsBeforeRestart.rows);
   const edited = await pool.query("SELECT name, drop_opens_at FROM offers WHERE id = 'demo-offer-001'");
   assert.deepEqual(edited.rows, [{ name: 'Edited offer', drop_opens_at: first.rows[0].drop_opens_at }]);
   assert.deepEqual((await pool.query("SELECT name FROM games WHERE id = 'custom-game'")).rows,

@@ -19,7 +19,8 @@
     "test:infra": "playwright test --project=infrastructure",
     "test:integration": "playwright test --project=api --project=browser",
     "test:payments": "playwright test --project=api --project=browser --grep @payments",
-    "typecheck:integration": "npm run typecheck -w api -- --project ../tests/tsconfig.json"
+    "typecheck:integration": "npm run typecheck -w api -- --project ../tests/tsconfig.json",
+    "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2"

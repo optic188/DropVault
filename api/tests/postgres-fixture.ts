@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import EmbeddedPostgres from 'embedded-postgres';
-import { Pool } from 'pg';
-import type { PoolClient } from 'pg';
+import { escapeIdentifier, Pool } from 'pg';
+import type { PoolClient, PoolConfig } from 'pg';
 
 export async function startPostgres() {
+  const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const directory = await mkdtemp(join(tmpdir(), 'dv-pg-'));
   const user = 'dropvault_test';
   const password = randomBytes(32).toString('hex');
@@ -35,18 +35,12 @@ export async function startPostgres() {
     throw new Error(`Could not start test PostgreSQL.\n${output}`, { cause: error });
   }
 
-  const pool = new Pool({ host: directory, port, user, password, database: 'postgres' });
-  const clients = new Set<PoolClient>();
-  pool.on('connect', client => { clients.add(client); });
-  pool.on('remove', client => { clients.delete(client); });
-
+  const cluster = createTestPostgres(database => ({ host: directory, port, user, password, database }));
   return {
-    pool,
+    ...cluster,
     async close() {
       try {
-        await pool.end();
-        // The pool can finish draining before its PostgreSQL sockets close.
-        await Promise.all([...clients].map(client => once(client, 'end')));
+        await cluster.close();
       } finally {
         try {
           await postgres.stop();
@@ -54,6 +48,61 @@ export async function startPostgres() {
           await rm(directory, { recursive: true, force: true });
         }
       }
+    },
+  };
+}
+
+export function connectTestPostgres(connectionString: string) {
+  const serverURL = URL.parse(connectionString);
+  if (!serverURL || !['postgres:', 'postgresql:'].includes(serverURL.protocol)) {
+    throw new Error('DROPVAULT_TEST_DATABASE_URL must be a PostgreSQL connection URL.');
+  }
+
+  return createTestPostgres(database => {
+    const url = new URL(serverURL);
+    url.pathname = `/${database}`;
+    url.searchParams.delete('database');
+    url.searchParams.delete('dbname');
+    return { connectionString: url.href, connectionTimeoutMillis: 5_000 };
+  });
+}
+
+function createTestPostgres(configForDatabase: (name: string) => PoolConfig) {
+  const maintenance = openPool(configForDatabase('postgres'));
+  return {
+    ...maintenance,
+    async createDatabase() {
+      const name = `dropvault_test_${randomBytes(12).toString('hex')}`;
+      const identifier = escapeIdentifier(name);
+      const database = openPool(configForDatabase(name));
+      await maintenance.pool.query(`CREATE DATABASE ${identifier} TEMPLATE template0`);
+
+      return {
+        pool: database.pool,
+        async close() {
+          try {
+            await database.close();
+          } finally {
+            await maintenance.pool.query(`DROP DATABASE ${identifier} WITH (FORCE)`);
+          }
+        },
+      };
+    },
+  };
+}
+
+function openPool(config: PoolConfig) {
+  const pool = new Pool(config);
+  const clients = new Set<PoolClient>();
+  pool.on('connect', client => { clients.add(client); });
+  pool.on('remove', client => { clients.delete(client); });
+
+  return {
+    pool,
+    async close() {
+      await pool.end();
+      // The pool can finish draining before its PostgreSQL sockets close.
+      await Promise.all([...clients].map(client => once(client, 'end')));
     },
   };
 }

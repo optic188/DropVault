@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,6 +13,8 @@ const webPort = readPort('DROPVAULT_WEB_PORT', 5173);
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const providerUrl = `http://127.0.0.1:${providerPort}`;
 const webUrl = dev ? `http://127.0.0.1:${webPort}` : apiUrl;
+const webhookSecret = process.env.WEBHOOK_SECRET ?? randomBytes(32).toString('base64url');
+if (webhookSecret.length < 32) throw new Error('WEBHOOK_SECRET must contain at least 32 characters.');
 
 const shutdown = new AbortController();
 const stopped = new Promise((resolve) => shutdown.signal.addEventListener('abort', resolve, { once: true }));
@@ -27,9 +30,14 @@ try {
   launch('API', 'api', [...watch, 'src/server.ts', ...localDatabase], {
     PORT: String(apiPort),
     DROPVAULT_WEB_DIR: dev ? '' : join(root, 'web', 'dist'),
+    DROPVAULT_PROVIDER_URL: providerUrl,
+    DROPVAULT_API_PUBLIC_URL: apiUrl,
+    DROPVAULT_FRONTEND_URL: webUrl,
+    WEBHOOK_SECRET: webhookSecret,
   });
   launch('Mock payment provider', 'mock-payment', [...watch, 'src/server.ts'], {
     PORT: String(providerPort),
+    WEBHOOK_SECRET: webhookSecret,
   });
 
   if (dev) {

@@ -30,6 +30,21 @@ async function insertReservations(pool: Pool) {
   `);
 }
 
+async function insertLegacyGift(pool: Pool) {
+  await insertCatalog(pool);
+  await insertReservations(pool);
+  await pool.query(`
+    INSERT INTO checkouts (id, reservation_id, buyer_id, status, provider_payment_id)
+    VALUES ('legacy_checkout', 'r1', 'buyer', 'confirmed', 'legacy_payment');
+    UPDATE reservations SET status = 'confirmed' WHERE id = 'r1';
+    INSERT INTO orders (id, reservation_id, checkout_id, owner_id, purchased_at)
+    VALUES ('legacy_order', 'r1', 'legacy_checkout', 'recipient', '2026-12-08T10:06:00Z');
+    INSERT INTO receipts (order_id) VALUES ('legacy_order');
+    INSERT INTO gift_claims (order_id, token_hash, issued_at, expires_at)
+    VALUES ('legacy_order', decode(repeat('ab', 32), 'hex'), '2026-12-08T10:06:00Z', '2026-12-09T10:06:00Z')
+  `);
+}
+
 test('fresh migrations enforce catalog relationships', async t => {
   const { pool, close } = await startPostgres();
   t.after(close);
@@ -161,4 +176,37 @@ test('checkout keys, webhooks, and receipts belong to the correct purchase', asy
   assert.equal(purchase.rowCount, 1);
   assert.equal(purchase.rows[0].buyer_id, 'buyer');
   assert.match(purchase.rows[0].receipt_id, /^[0-9a-f-]{36}$/);
+});
+
+test('fresh gift-delivery schema keeps one inbox row per existing claim', async t => {
+  const { pool, close } = await startPostgres();
+  t.after(close);
+  await applyMigrations(pool);
+  await insertLegacyGift(pool);
+  await pool.query('INSERT INTO gift_deliveries (order_id, claim_token) VALUES ($1, $2)', ['legacy_order', 'a'.repeat(43)]);
+  await assert.rejects(pool.query('INSERT INTO gift_deliveries (order_id, claim_token) VALUES ($1, $2)',
+    ['legacy_order', 'b'.repeat(43)]), { code: '23505' });
+  await assert.rejects(pool.query('INSERT INTO gift_deliveries (order_id, claim_token) VALUES ($1, $2)',
+    ['missing', 'c'.repeat(43)]), { code: '23503' });
+  const { rows } = await pool.query('SELECT order_id FROM gift_deliveries');
+  assert.deepEqual(rows, [{ order_id: 'legacy_order' }]);
+});
+
+test('gift-delivery migration upgrades and preserves existing orders, receipts and claims', async t => {
+  const { pool, close } = await startPostgres();
+  t.after(close);
+  await pool.query('CREATE TABLE schema_changes (name text PRIMARY KEY)');
+  for (const file of ['001_users.sql', '002_catalog.sql', '003_reservations.sql', '004_payments.sql', '005_purchases.sql']) {
+    await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+    await pool.query('INSERT INTO schema_changes (name) VALUES ($1)', [file]);
+  }
+  await insertLegacyGift(pool);
+  const before = await pool.query('SELECT id FROM receipts WHERE order_id = $1', ['legacy_order']);
+  await Promise.all([applyMigrations(pool), applyMigrations(pool)]);
+  const after = await pool.query('SELECT id FROM receipts WHERE order_id = $1', ['legacy_order']);
+  assert.deepEqual(after.rows, before.rows);
+  const claim = await pool.query('SELECT order_id FROM gift_claims WHERE order_id = $1', ['legacy_order']);
+  assert.equal(claim.rowCount, 1);
+  await pool.query('INSERT INTO gift_deliveries (order_id, claim_token) VALUES ($1, $2)', ['legacy_order', 'd'.repeat(43)]);
+  assert.equal((await pool.query('SELECT order_id FROM gift_deliveries')).rowCount, 1);
 });
